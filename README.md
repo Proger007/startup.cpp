@@ -10,7 +10,7 @@ The model represents a portable and explicit startup implementation with compile
 
 - Generating a vector table according to Arm specification.
   * Uses MCU specific traits for direct mapping between the selected MCU IRQn and the project ISR handler.
-  * Checks for valid IRQn slots and IRQn duplicates.
+  * Checks IRQ ownership, exception availability, slot range, and duplicate bindings at compile time.
   * Suitable for both default reset location and relocated table.
 - Early init hooks.
   * Customizable for various initialization stages.
@@ -53,9 +53,17 @@ The project is a CMake `INTERFACE` library: `startup.cpp` is compiled as a part 
 
 3. Provide a project agnostic trait file containing a list of IRQn for the selected MCU.
 
-   Generic Cortex-M4 and Cortex-M33 traits are in `soc/arm`. See `examples/soc` for STM32F411 and nRF54L15.
+   Include `CortexMTraits.h` for core traits such as `CM4Traits` and `CM33Traits`. The traits expose core exceptions directly, for example `CM33Traits::SysTick`. A device's IRQ class inherits the core catalog via `CM33Traits::Irqs` and adds a scoped `Peripheral` enum. For example, `nRF54L15IRQn::SysTick` comes from the Cortex-M33 catalog, and `nRF54L15IRQn::TIMER00` comes from the device. See `examples/soc` for complete STM32F411 and nRF54L15 definitions.
+
+   Use `startup::arm::DeviceTraits<DeviceIrqs, ExternalIrqCount>` to calculate the table size and alignment. The external count covers the entire slot span, including gaps. Pass `ExceptionFeatures` as the third template argument for device or image capabilities, such as enabling `SecureFault` for a Secure vector table. The fourth argument overrides the calculated alignment.
+
+   Custom traits with bindings supply `CoreIrq` for the exception enum and `DeviceIrq` for the peripheral enum. They can define `static constexpr bool supports_core_irq(CoreIrq)` to check availability for the chosen vector table. For a fully custom board that uses the vendor IRQ definitions in place of the built-in catalogs, both aliases can refer to the same combined CMSIS IRQ enum.
+
+   Bind core exceptions with `CM33Traits::SysTick` or `nRF54L15IRQn::SysTick`. Existing peripheral names such as `nRF54L15IRQn::TIMER00` keep their spelling. Use `CM33Traits::CoreIrq` or `nRF54L15IRQn::Peripheral` where code needs the enum type itself. An explicit cast can create an unnamed value of the correct enum, and the table still checks its domain, range, and configured exception availability.
 
 4. Provide a project specific `board.h` containing the board definitions: the vector table, init hooks, memory sections. Its directory must be in the include path of the executable.
+
+   When using the built-in IRQ catalogs, keep vendor device headers and CMSIS core headers out of `board.h` and its trait headers, including indirect includes. CMSIS macros such as `SysTick` collide with the catalog's exception names even when qualified. Include the device headers in driver or ISR source files that don't use the catalogs.
 
    Interrupt handlers must be bound explicitly with `IsrBind`. Defining a function with a vendor name, e.g. `TIM2_IRQHandler`, is not enough: an interrupt without a binding goes to `Default_Handler`.
 
@@ -174,6 +182,8 @@ The library does not set any CPU, optimization or C library flags.
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=examples/gcc-arm-none-eabi.cmake -DSTARTUP_BOARD=NucleoF411RE
 cmake --build build
 ```
+
+Run the compile-time vector table checks with `sh tests/check_vector_table.sh`. Pass `arm-none-eabi-g++` to run them with the example cross-compiler.
 
 | Option | Values |
 |---|---|
