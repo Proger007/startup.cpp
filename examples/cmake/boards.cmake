@@ -1,4 +1,4 @@
-# Board selection and build options shared by the main project and by talk/ stages.
+# Board selection and build options of the examples.
 #
 #   STARTUP_BOARD     NucleoF411RE | nRF54L15DK
 #   STARTUP_LIBC      nano | full | none   (newlib-nano, full newlib, -nostdlib)
@@ -6,7 +6,7 @@
 #   STARTUP_LTO       link-time optimization
 #   STARTUP_CRT0      link the C library start files (crt0, crti). OFF for startup.cpp: it replaces them
 
-set(STARTUP_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
+set(EXAMPLES_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(STARTUP_BOARD "NucleoF411RE" CACHE STRING "Target board")
 set_property(CACHE STARTUP_BOARD PROPERTY STRINGS NucleoF411RE nRF54L15DK)
@@ -24,17 +24,30 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 if(STARTUP_BOARD STREQUAL "NucleoF411RE")
     set(STARTUP_CPU_FLAGS -mcpu=cortex-m4 -mthumb -mfloat-abi=hard -mfpu=fpv4-sp-d16 -g)
     set(STARTUP_DEVICE_DEFINES STM32F411xE)
-    set(STARTUP_SOC_DIRS ${STARTUP_ROOT}/soc/arm ${STARTUP_ROOT}/soc/ST/STM32F411)
-    set(STARTUP_DRIVER_DIRS ${STARTUP_ROOT}/Drivers/CMSIS/Include ${STARTUP_ROOT}/Drivers/ST/Include)
-    set(STARTUP_VENDOR_SYSTEM ${STARTUP_ROOT}/Drivers/ST/Source/system_stm32f4xx.c)
-    set(STARTUP_LDSCRIPT ${STARTUP_ROOT}/bsp/NucleoF411RE/STM32F411RETx_FLASH.ld)
+    set(STARTUP_BOARD_DIRS
+            ${EXAMPLES_ROOT}/bsp/NucleoF411RE
+            ${EXAMPLES_ROOT}/soc/ST/STM32F411
+            ${EXAMPLES_ROOT}/Drivers/ST
+            ${EXAMPLES_ROOT}/Drivers/ST/Include
+            ${EXAMPLES_ROOT}/Drivers/CMSIS/Include)
+    set(STARTUP_BOARD_SOURCES
+            ${EXAMPLES_ROOT}/Drivers/ST/stm32f4_handler_dummy.cpp
+            ${EXAMPLES_ROOT}/Drivers/ST/Source/system_stm32f4xx.c)
+    set(STARTUP_LDSCRIPT ${EXAMPLES_ROOT}/bsp/NucleoF411RE/STM32F411RETx_FLASH.ld)
+    set(STARTUP_LDSCRIPT_INCLUDES)
 elseif(STARTUP_BOARD STREQUAL "nRF54L15DK")
     set(STARTUP_CPU_FLAGS -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 -g)
     set(STARTUP_DEVICE_DEFINES NRF54L15_XXAA NRF_APPLICATION)
-    set(STARTUP_SOC_DIRS ${STARTUP_ROOT}/soc/arm ${STARTUP_ROOT}/soc/Nordic/nRF54L)
-    set(STARTUP_DRIVER_DIRS ${STARTUP_ROOT}/Drivers/CMSIS/Include ${STARTUP_ROOT}/Drivers/Nordic)
-    set(STARTUP_VENDOR_SYSTEM ${STARTUP_ROOT}/Drivers/Nordic/system_nrf54l.c)
-    set(STARTUP_LDSCRIPT ${STARTUP_ROOT}/bsp/nRF54L15DK/nrf54_xxaa.ld)
+    set(STARTUP_BOARD_DIRS
+            ${EXAMPLES_ROOT}/bsp/nRF54L15DK
+            ${EXAMPLES_ROOT}/soc/Nordic/nRF54L
+            ${EXAMPLES_ROOT}/Drivers/Nordic
+            ${EXAMPLES_ROOT}/Drivers/CMSIS/Include)
+    set(STARTUP_BOARD_SOURCES
+            ${EXAMPLES_ROOT}/Drivers/Nordic/nrf54_handler_dummy.cpp
+            ${EXAMPLES_ROOT}/Drivers/Nordic/system_nrf54l.c)
+    set(STARTUP_LDSCRIPT ${EXAMPLES_ROOT}/bsp/nRF54L15DK/nrf54_xxaa.ld)
+    set(STARTUP_LDSCRIPT_INCLUDES ${EXAMPLES_ROOT}/bsp/nRF54L15DK/nrf_common.ld)
 else()
     message(FATAL_ERROR "Unknown STARTUP_BOARD '${STARTUP_BOARD}'")
 endif()
@@ -68,10 +81,3 @@ if(NOT STARTUP_CRT0)
 endif()
 
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${STARTUP_LTO})
-
-# Linker script, its directory (for INCLUDE), and a map file next to the ELF.
-function(startup_link target ldscript)
-    get_filename_component(ld_dir ${ldscript} DIRECTORY)
-    target_link_options(${target} PRIVATE -T${ldscript} -L${ld_dir} -Wl,-Map=$<TARGET_FILE_DIR:${target}>/${target}.map)
-    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${ldscript})
-endfunction()

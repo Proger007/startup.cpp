@@ -11,7 +11,7 @@ struct Blinky
 
 Blinky blinky;
 
-[[noreturn]] int main()
+int main()
 {
     while (true)
     {

@@ -1,7 +1,7 @@
 #include <cstdint>
 
 #include "Base.h"
-#include "Board.h"
+#include "board.h"
 
 namespace {
     template <typename T>
@@ -22,6 +22,8 @@ void Reset_Handler()
     Board::SectionsInitSequence::execute();
 
     main();
+
+    while (true) {}
 }
 
 void Default_Handler()
