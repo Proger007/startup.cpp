@@ -19,18 +19,45 @@ The model represents a portable and explicit startup implementation with compile
   * Default memory sections: bss, data.
   * Static constructors support (init_array etc).
   * Custom memory sections support: loadable, virtual memory; external memory, TCM.
+- Configurable program entry.
+  * Calls main() directly by default.
+  * Can start through the C library, or through a user-defined step (RTOS, framework, bootloader).
 
 ### **Getting started**
 
-To integrate the startup.cpp into a project, the following steps are required:
+The project is a CMake `INTERFACE` library: `startup.cpp` is compiled as a part of an executable, with the flags of the executable. It requires C++20 and CMake 3.23 or higher.
 
-1. A project agnostic trait file containing a list of IRQn for the selected MCU.
-   
-   By default, it should be placed into `soc/` directory and added into the CMake file.
+1. Add the project as a submodule:
 
-2. A project specific `board.h` containing the board definitions: the vector table, init hooks, memory sections.
+    ```sh
+    git submodule add https://github.com/Proger007/startup.cpp.git external/startup.cpp
+    ```
 
-   By default, it should be placed into `bsp/` directory and added into the CMake file.
+2. Link it to the executable:
+
+    ```cmake
+    add_subdirectory(external/startup.cpp)
+
+    add_executable(app main.cpp handlers.cpp system_nrf54l.c)
+    target_include_directories(app PRIVATE bsp soc drivers) # board.h, MCU traits, vendor headers
+    target_link_options(app PRIVATE -nostartfiles)          # startup.cpp replaces crt0
+    target_link_libraries(app PRIVATE startup::startup)
+    startup_link(app bsp/nrf54_xxaa.ld bsp/nrf_common.ld)   # optional helper: linker script and a map file
+    ```
+
+   The first script is passed to the linker. List the scripts it includes after it, so that the executable is relinked when they change.
+
+   Link `startup::startup` directly to executables, not through another library. Several executables in one build can use different boards.
+
+   Remove the vendor's startup_xxx.s/.c from the build.
+
+3. Provide a project agnostic trait file containing a list of IRQn for the selected MCU.
+
+   Generic Cortex-M4 and Cortex-M33 traits are in `soc/arm`. See `examples/soc` for STM32F411 and nRF54L15.
+
+4. Provide a project specific `board.h` containing the board definitions: the vector table, init hooks, memory sections. Its directory must be in the include path of the executable.
+
+   Interrupt handlers must be bound explicitly with `IsrBind`. Defining a function with a vendor name, e.g. `TIM2_IRQHandler`, is not enough: an interrupt without a binding goes to `Default_Handler`.
 
    Below is an example of a `board.h` for nRF54L15 MCU:
 
@@ -90,4 +117,70 @@ To integrate the startup.cpp into a project, the following steps are required:
     // a type `Board` is mandatory for the startup source
     using Board = nRF54L15DK;
     ```
-   
+
+### **What the upper project provides**
+
+The library does not set any CPU, optimization or C library flags.
+
+| Input | How to provide |
+|---|---|
+| `board.h` | Include path of the executable |
+| Linker script | `startup_link()` or your own link options |
+| CPU/FPU flags, optimization, LTO, C library | Compile and link options, or a toolchain file |
+| Vendor headers, defines, `SystemInit`, ISR handlers | Sources and options of the executable |
+
+**`-fno-builtin` is up to the project.** Without it GCC may replace the copy/zero loops with calls to `memcpy`/`memset`. It is fine when these functions are in flash. If they are placed in RAM, they would be called before they are copied there, so add `-fno-builtin` or `-fno-tree-loop-distribute-patterns`.
+
+### **Program entry**
+
+`Reset_Handler` runs the early init hook, then `SectionsInitSequence`, then the entry. The entry is selected with an optional `Entry` type in the board structure, see `core/Entry.h`.
+
+1. **Direct call of main().** The default, `Entry` can be omitted. If main() returns, `Reset_Handler` stays in an endless loop.
+
+2. **C library**, when its own start code is needed, e.g. for `exit` and `atexit`:
+
+    ```cpp
+    using Entry = startup::entry::CLibrary;
+    // _start zeroes .bss and runs static constructors itself
+    using SectionsInitSequence = startup::sections::Runner<startup::sections::Copy<data>>;
+    ```
+
+   Link without `-nostartfiles` in this case. Leaving `Call<...>` in the sequence is a compile error, otherwise the constructors would run twice. A custom sequence or operation must declare `static constexpr bool CallsFunctions = false;` to be used with this entry.
+
+   The linker script must provide the symbols used by the C library. For newlib these are `__stack` (the initial stack pointer), `__bss_start__`, `__bss_end__`, and `end` (the heap start). Without `__stack` newlib silently sets the stack pointer to `0x80000`.
+
+3. **User-defined**, e.g. to start an RTOS:
+
+    ```cpp
+    struct RtosEntry
+    {
+      static constexpr bool RunsConstructors = false; // true if run() calls static constructors itself
+      static void run() { kernel_start(); }
+    };
+
+    // in the board structure
+    using Entry = RtosEntry;
+    ```
+
+   main() can be called later, e.g. from the first thread, with `startup::call_main()`.
+
+   Note: a misspelled `Entry` name is not an error, main() is called directly then.
+
+### **Examples**
+
+`examples/` contains a minimal application for two boards. It is built only when the project is top-level, or with `STARTUP_BUILD_EXAMPLES=ON`. `arm-none-eabi-gcc` must be in `PATH`.
+
+```sh
+cmake -B build -DCMAKE_TOOLCHAIN_FILE=examples/gcc-arm-none-eabi.cmake -DSTARTUP_BOARD=NucleoF411RE
+cmake --build build
+```
+
+| Option | Values |
+|---|---|
+| `STARTUP_BOARD` | `NucleoF411RE` (default), `nRF54L15DK` |
+| `STARTUP_LIBC` | `nano` (default), `full`, `none` |
+| `STARTUP_BUILTINS` | `OFF` (default) adds `-fno-builtin` |
+| `STARTUP_LTO` | `OFF` (default), `ON` |
+| `STARTUP_CRT0` | `OFF` (default), `ON` links the C library start files |
+
+These options belong to the examples only and do not affect the upper project.

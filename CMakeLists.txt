@@ -1,31 +1,23 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(blink C CXX ASM)
+project(startup_cpp LANGUAGES CXX)
 
-include(cmake/boards.cmake)
+include(cmake/startup_link.cmake)
 
-if(STARTUP_BOARD STREQUAL "NucleoF411RE")
-    set(DRIVER_SOURCES Drivers/ST/stm32f4_handler_dummy.cpp)
-    set(DRIVER_DIRS Drivers/ST)
-else()
-    set(DRIVER_SOURCES Drivers/Nordic/nrf54_handler_dummy.cpp)
-    set(DRIVER_DIRS Drivers/Nordic)
+# startup.cpp is compiled as a part of every executable that links this target. It takes everything from
+# that executable: the include path to board.h, CPU flags, optimization, LTO, -fno-builtin.
+# Link it to executables only: a library in between would get its own copy of the startup.
+add_library(startup_cpp INTERFACE)
+add_library(startup::startup ALIAS startup_cpp)
+
+target_sources(startup_cpp INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/startup/startup.cpp)
+target_include_directories(startup_cpp INTERFACE
+        ${CMAKE_CURRENT_SOURCE_DIR}/core
+        ${CMAKE_CURRENT_SOURCE_DIR}/soc/arm
+)
+target_compile_features(startup_cpp INTERFACE cxx_std_20)
+
+option(STARTUP_BUILD_EXAMPLES "Build the startup.cpp examples" ${PROJECT_IS_TOP_LEVEL})
+if(STARTUP_BUILD_EXAMPLES)
+    add_subdirectory(examples)
 endif()
-
-include_directories(
-        bsp/${STARTUP_BOARD}
-        ${STARTUP_SOC_DIRS}
-        startup
-        core
-        ${DRIVER_DIRS}
-        ${STARTUP_DRIVER_DIRS}
-)
-add_compile_definitions(${STARTUP_DEVICE_DEFINES})
-
-add_executable(${CMAKE_PROJECT_NAME}
-        main.cpp
-        startup/startup.cpp
-        ${DRIVER_SOURCES}
-        ${STARTUP_VENDOR_SYSTEM}
-)
-startup_link(${CMAKE_PROJECT_NAME} ${STARTUP_LDSCRIPT})

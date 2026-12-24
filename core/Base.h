@@ -15,5 +15,5 @@ extern "C"
 [[noreturn]] void Default_Handler();
 
 // Freestanding implementation: start-up is implementation-defined, so Reset_Handler calls main itself.
-// [[noreturn]] must be on the first declaration, and it lets the compiler see that main never returns.
-[[noreturn]] int main();
+// main is allowed to return: Reset_Handler stays in an endless loop after it.
+int main();
