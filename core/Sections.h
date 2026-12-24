@@ -67,6 +67,8 @@ namespace startup::sections
     template<LoadableMemory TSection>
     struct Copy
     {
+        static constexpr bool CallsFunctions = false;
+
         __attribute__((always_inline))
         static inline void run()
         {
@@ -83,6 +85,8 @@ namespace startup::sections
     template<VirtualMemory TSection>
     struct Zero
     {
+        static constexpr bool CallsFunctions = false;
+
         __attribute__((always_inline))
         static inline void run()
         {
@@ -98,6 +102,8 @@ namespace startup::sections
     template<FunctionTable TSection>
     struct Call
     {
+        static constexpr bool CallsFunctions = true;
+
         __attribute__((always_inline))
         static inline void run()
         {
@@ -112,11 +118,18 @@ namespace startup::sections
         }
     };
 
+    /// @brief An operation or a sequence that is known not to call functions, e.g. static constructors.
+    /// A custom one without CallsFunctions does not satisfy it: it may call them.
+    template<typename T>
+    concept CallFree = requires { requires !T::CallsFunctions; };
+
     // 5. The runner engine.
 
     template<Runnable... Operations>
     struct Runner
     {
+        static constexpr bool CallsFunctions = !(CallFree<Operations> && ...);
+
         __attribute__((always_inline))
         static inline void execute()
         {

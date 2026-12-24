@@ -1,6 +1,8 @@
 #include <cstdint>
 
 #include "Base.h"
+#include "Entry.h"
+#include "Sections.h"
 #include "board.h"
 
 namespace {
@@ -13,6 +15,22 @@ namespace {
             T::System::InitEarly();
         }
     }
+
+    // Board::Entry is optional, main is called directly without it
+    template <typename T>
+    struct SelectEntry { using type = startup::entry::Main; };
+
+    template <typename T>
+    requires requires { typename T::Entry; }
+    struct SelectEntry<T> { using type = typename T::Entry; };
+
+    using Entry = SelectEntry<Board>::type;
+
+    static_assert(startup::entry::EntryPoint<Entry>,
+        "Board::Entry must provide RunsConstructors and static void run()");
+    static_assert(!Entry::RunsConstructors || startup::sections::CallFree<Board::SectionsInitSequence>,
+        "Board::Entry runs static constructors itself: remove Call<...> from SectionsInitSequence, or they run twice. "
+        "A custom sequence or operation must declare CallsFunctions = false");
 }
 
 void Reset_Handler()
@@ -21,7 +39,7 @@ void Reset_Handler()
 
     Board::SectionsInitSequence::execute();
 
-    main();
+    Entry::run();
 
     while (true) {}
 }
