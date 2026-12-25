@@ -209,7 +209,7 @@ Run the tests of the script with `python3 tests/test_svd2traits.py`.
 
 ### **Examples**
 
-`examples/` contains a minimal application for two boards. It is built only when the project is top-level, or with `STARTUP_BUILD_EXAMPLES=ON`. `arm-none-eabi-gcc` must be in `PATH`.
+`examples/` contains a minimal application for four boards. It is built only when the project is top-level, or with `STARTUP_BUILD_EXAMPLES=ON`. `arm-none-eabi-gcc` must be in `PATH`.
 
 ```sh
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=examples/gcc-arm-none-eabi.cmake -DSTARTUP_BOARD=NucleoF411RE
@@ -220,10 +220,25 @@ Run the compile-time vector table checks with `sh tests/check_vector_table.sh`. 
 
 | Option | Values |
 |---|---|
-| `STARTUP_BOARD` | `NucleoF411RE` (default), `nRF54L15DK` |
+| `STARTUP_BOARD` | `NucleoF411RE` (default), `nRF54L15DK`, `FRDM-MCXA156`, `EK-RA8M1` |
 | `STARTUP_LIBC` | `nano` (default), `full`, `none` |
 | `STARTUP_BUILTINS` | `OFF` (default) adds `-fno-builtin` |
 | `STARTUP_LTO` | `OFF` (default), `ON` |
 | `STARTUP_CRT0` | `OFF` (default), `ON` links the C library start files |
 
 These options belong to the examples only and do not affect the upper project.
+
+| Board | MCU | Traits |
+|---|---|---|
+| `NucleoF411RE` | STM32F411RE, Cortex-M4 | Written by hand |
+| `nRF54L15DK` | nRF54L15, Cortex-M33 | Written by hand |
+| `FRDM-MCXA156` | MCXA156, Cortex-M33 | Generated from `examples/svd/MCXA156.xml` with `--irq OR_IRQ1_TO_IRQ88=0` |
+| `EK-RA8M1` | R7FA8M1AH, Cortex-M85 | Written from the hardware manual (R01UH0994EJ0140 Rev.1.40, Table 13.3) |
+
+`FRDM-MCXA156` and `EK-RA8M1` need no vendor files to build. Their `SystemInit` is minimal: it sets `VTOR`, enables the FPU, and on MCXA156 initializes the SRAM with ECC and unmasks interrupts, which the boot ROM leaves masked. Clocks stay at the reset defaults. `EK-RA8M1` needs a GCC version that supports `-mcpu=cortex-m85`.
+
+On MCXA156 the IRQ 0 is the OR of IRQ 1 to 88, as the reference manual (Rev. 7) says. The SVD file marks it as reserved. It becomes pending together with the interrupt of the peripheral, so enable either IRQ 0 or the individual interrupts, otherwise one event is handled twice.
+
+On RA8M1 the interrupts `IELSR0`-`IELSR95` are generic slots, named after the ICU registers. A binding fills the vector only, a driver also has to link a peripheral event to the slot in the matching `IELSR` register.
+
+To check a board, run `build/examples/blink.elf` with a debugger: `increment` and `blinky.period` must be `0x12345678`, and `counter` must change.

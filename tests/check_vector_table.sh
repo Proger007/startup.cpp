@@ -8,6 +8,7 @@ compile() {
     "$compiler" -std=c++20 -Wall -Wextra -pedantic-errors -fsyntax-only \
         -I"$root/core" -I"$root/soc/arm" \
         -I"$root/examples/soc/ST/STM32F411" -I"$root/examples/soc/Nordic/nRF54L" \
+        -I"$root/examples/soc/NXP/MCXA156" -I"$root/examples/soc/Renesas/RA8M1" \
         "$@" "$root/tests/vector_table.cpp"
 }
 

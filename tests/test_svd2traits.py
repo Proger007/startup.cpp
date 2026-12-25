@@ -198,6 +198,11 @@ class ExampleFiles(unittest.TestCase):
             ("CCM10", 136), ("ECB10", 137), ("CLOCK_POWER", 261)})
         self.assertEqual(extra, set())
 
+    def test_generated_headers_are_up_to_date(self):
+        name, text = svd2traits.generate(ROOT / "examples/svd/MCXA156.xml",
+                                         extra_irqs=[("OR_IRQ1_TO_IRQ88", "0")])
+        self.assertEqual((ROOT / "examples/soc/NXP/MCXA156" / name).read_text(encoding="utf-8"), text)
+
 
 if __name__ == "__main__":
     unittest.main()

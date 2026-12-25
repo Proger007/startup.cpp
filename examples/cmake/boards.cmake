@@ -1,6 +1,6 @@
 # Board selection and build options of the examples.
 #
-#   STARTUP_BOARD     NucleoF411RE | nRF54L15DK
+#   STARTUP_BOARD     NucleoF411RE | nRF54L15DK | FRDM-MCXA156 | EK-RA8M1
 #   STARTUP_LIBC      nano | full | none   (newlib-nano, full newlib, -nostdlib)
 #   STARTUP_BUILTINS  OFF adds -fno-builtin, so copy/zero loops stay loops
 #   STARTUP_LTO       link-time optimization
@@ -9,7 +9,7 @@
 set(EXAMPLES_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(STARTUP_BOARD "NucleoF411RE" CACHE STRING "Target board")
-set_property(CACHE STARTUP_BOARD PROPERTY STRINGS NucleoF411RE nRF54L15DK)
+set_property(CACHE STARTUP_BOARD PROPERTY STRINGS NucleoF411RE nRF54L15DK FRDM-MCXA156 EK-RA8M1)
 set(STARTUP_LIBC "nano" CACHE STRING "C library")
 set_property(CACHE STARTUP_LIBC PROPERTY STRINGS nano full none)
 option(STARTUP_BUILTINS "Let GCC replace copy/zero loops with memcpy/memset" OFF)
@@ -48,6 +48,30 @@ elseif(STARTUP_BOARD STREQUAL "nRF54L15DK")
             ${EXAMPLES_ROOT}/Drivers/Nordic/system_nrf54l.c)
     set(STARTUP_LDSCRIPT ${EXAMPLES_ROOT}/bsp/nRF54L15DK/nrf54_xxaa.ld)
     set(STARTUP_LDSCRIPT_INCLUDES ${EXAMPLES_ROOT}/bsp/nRF54L15DK/nrf_common.ld)
+elseif(STARTUP_BOARD STREQUAL "FRDM-MCXA156")
+    set(STARTUP_CPU_FLAGS -mcpu=cortex-m33 -mthumb -mfloat-abi=hard -mfpu=fpv5-sp-d16 -g)
+    set(STARTUP_DEVICE_DEFINES)
+    set(STARTUP_BOARD_DIRS
+            ${EXAMPLES_ROOT}/bsp/FRDM-MCXA156
+            ${EXAMPLES_ROOT}/soc/NXP/MCXA156
+            ${EXAMPLES_ROOT}/Drivers/NXP)
+    set(STARTUP_BOARD_SOURCES
+            ${EXAMPLES_ROOT}/Drivers/NXP/mcxa156_handler_dummy.cpp
+            ${EXAMPLES_ROOT}/Drivers/NXP/system_mcxa156.c)
+    set(STARTUP_LDSCRIPT ${EXAMPLES_ROOT}/bsp/FRDM-MCXA156/MCXA156_FLASH.ld)
+    set(STARTUP_LDSCRIPT_INCLUDES)
+elseif(STARTUP_BOARD STREQUAL "EK-RA8M1")
+    set(STARTUP_CPU_FLAGS -mcpu=cortex-m85 -mthumb -mfloat-abi=hard -g)
+    set(STARTUP_DEVICE_DEFINES)
+    set(STARTUP_BOARD_DIRS
+            ${EXAMPLES_ROOT}/bsp/EK-RA8M1
+            ${EXAMPLES_ROOT}/soc/Renesas/RA8M1
+            ${EXAMPLES_ROOT}/Drivers/Renesas)
+    set(STARTUP_BOARD_SOURCES
+            ${EXAMPLES_ROOT}/Drivers/Renesas/ra8m1_handler_dummy.cpp
+            ${EXAMPLES_ROOT}/Drivers/Renesas/system_ra8m1.c)
+    set(STARTUP_LDSCRIPT ${EXAMPLES_ROOT}/bsp/EK-RA8M1/R7FA8M1AH_FLASH.ld)
+    set(STARTUP_LDSCRIPT_INCLUDES)
 else()
     message(FATAL_ERROR "Unknown STARTUP_BOARD '${STARTUP_BOARD}'")
 endif()
