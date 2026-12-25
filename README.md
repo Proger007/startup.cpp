@@ -55,6 +55,8 @@ The project is a CMake `INTERFACE` library: `startup.cpp` is compiled as a part 
 
    Include `CortexMTraits.h` for core traits such as `CM4Traits` and `CM33Traits`. The traits expose core exceptions directly, for example `CM33Traits::SysTick`. A device's IRQ class inherits the core catalog via `CM33Traits::Irqs` and adds a scoped `Peripheral` enum. For example, `nRF54L15IRQn::SysTick` comes from the Cortex-M33 catalog, and `nRF54L15IRQn::TIMER00` comes from the device. See `examples/soc` for complete STM32F411 and nRF54L15 definitions.
 
+   The trait file can be generated from the SVD file of the MCU, see [Generating traits from an SVD file](#generating-traits-from-an-svd-file).
+
    Use `startup::arm::DeviceTraits<DeviceIrqs, ExternalIrqCount>` to calculate the table size and alignment. The external count covers the entire slot span, including gaps. Pass `ExceptionFeatures` as the third template argument for device or image capabilities, such as enabling `SecureFault` for a Secure vector table. The fourth argument overrides the calculated alignment.
 
    Custom traits with bindings supply `CoreIrq` for the exception enum and `DeviceIrq` for the peripheral enum. They can define `static constexpr bool supports_core_irq(CoreIrq)` to check availability for the chosen vector table. For a fully custom board that uses the vendor IRQ definitions in place of the built-in catalogs, both aliases can refer to the same combined CMSIS IRQ enum.
@@ -173,6 +175,37 @@ The library does not set any CPU, optimization or C library flags.
    main() can be called later, e.g. from the first thread, with `startup::call_main()`.
 
    Note: a misspelled `Entry` name is not an error, main() is called directly then.
+
+### **Generating traits from an SVD file**
+
+`tools/svd2traits.py` creates `<Name>Traits.h` from a CMSIS-SVD file (`.svd` or `.xml`). It needs Python 3.9 or higher and no extra packages.
+
+```sh
+python3 tools/svd2traits.py path/to/STM32F411.svd path/to/output_folder
+```
+
+| Option | Meaning |
+|---|---|
+| `--name NAME` | Prefix of the generated types and of the file. The default is the device name from the SVD |
+| `--irq NAME=N` | Adds an interrupt that the SVD misses or marks as reserved, e.g. `--irq FPU=81`. Can be repeated |
+| `--irq-count N` | Number of external IRQ slots, if the SVD misses the last ones |
+| `--secure-fault` | Enables `SecureFault`: the image boots in Secure state on a core with TrustZone |
+| `--force` | Overwrites an existing header |
+| `--help` | Prints the full help |
+
+The script merges repeated interrupts, keeps different names of one IRQ number as aliases, skips `Reserved` entries (their slots are still counted), and turns names into valid C++ identifiers. It stops with an error on conflicting names or numbers, an unknown core, or a malformed file.
+
+**Compare the result with the vendor device header.** SVD files are often incomplete. For example, the STM32F411 one has no `FPU` interrupt, and the nRF54L15 one has no `CLOCK_POWER`. That is why the traits of these two MCUs in `examples/soc` are written by hand.
+
+`examples/svd` contains SVD files to try the script with:
+
+```sh
+python3 tools/svd2traits.py examples/svd/STM32F411.svd out
+```
+
+**These files are stripped.** Only the device name, the core and the interrupt list are kept from the vendor files, which is all that the script reads. They can't be used for a register view in a debugger: take the full SVD file from the MCU vendor for that.
+
+Run the tests of the script with `python3 tests/test_svd2traits.py`.
 
 ### **Examples**
 
