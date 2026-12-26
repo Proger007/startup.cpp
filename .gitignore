@@ -118,3 +118,6 @@ fabric.properties
 
 # talk stages: per-preset build directories (talk/artifacts is kept)
 talk/*/build/
+
+# Python
+__pycache__/

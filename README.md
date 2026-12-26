@@ -55,6 +55,8 @@ The project is a CMake `INTERFACE` library: `startup.cpp` is compiled as a part 
 
    Include `CortexMTraits.h` for core traits such as `CM4Traits` and `CM33Traits`. The traits expose core exceptions directly, for example `CM33Traits::SysTick`. A device's IRQ class inherits the core catalog via `CM33Traits::Irqs` and adds a scoped `Peripheral` enum. For example, `nRF54L15IRQn::SysTick` comes from the Cortex-M33 catalog, and `nRF54L15IRQn::TIMER00` comes from the device. See `examples/soc` for complete STM32F411 and nRF54L15 definitions.
 
+   The trait file can be generated from the SVD file of the MCU, see [Generating traits from an SVD file](#generating-traits-from-an-svd-file).
+
    Use `startup::arm::DeviceTraits<DeviceIrqs, ExternalIrqCount>` to calculate the table size and alignment. The external count covers the entire slot span, including gaps. Pass `ExceptionFeatures` as the third template argument for device or image capabilities, such as enabling `SecureFault` for a Secure vector table. The fourth argument overrides the calculated alignment.
 
    Custom traits with bindings supply `CoreIrq` for the exception enum and `DeviceIrq` for the peripheral enum. They can define `static constexpr bool supports_core_irq(CoreIrq)` to check availability for the chosen vector table. For a fully custom board that uses the vendor IRQ definitions in place of the built-in catalogs, both aliases can refer to the same combined CMSIS IRQ enum.
@@ -174,9 +176,40 @@ The library does not set any CPU, optimization or C library flags.
 
    Note: a misspelled `Entry` name is not an error, main() is called directly then.
 
+### **Generating traits from an SVD file**
+
+`tools/svd2traits.py` creates `<Name>Traits.h` from a CMSIS-SVD file (`.svd` or `.xml`). It needs Python 3.9 or higher and no extra packages.
+
+```sh
+python3 tools/svd2traits.py path/to/STM32F411.svd path/to/output_folder
+```
+
+| Option | Meaning |
+|---|---|
+| `--name NAME` | Prefix of the generated types and of the file. The default is the device name from the SVD |
+| `--irq NAME=N` | Adds an interrupt that the SVD misses or marks as reserved, e.g. `--irq FPU=81`. Can be repeated |
+| `--irq-count N` | Number of external IRQ slots, if the SVD misses the last ones |
+| `--secure-fault` | Enables `SecureFault`: the image boots in Secure state on a core with TrustZone |
+| `--force` | Overwrites an existing header |
+| `--help` | Prints the full help |
+
+The script merges repeated interrupts, keeps different names of one IRQ number as aliases, skips `Reserved` entries (their slots are still counted), and turns names into valid C++ identifiers. It stops with an error on conflicting names or numbers, an unknown core, or a malformed file.
+
+**Compare the result with the vendor device header.** SVD files are often incomplete. For example, the STM32F411 one has no `FPU` interrupt, and the nRF54L15 one has no `CLOCK_POWER`. That is why the traits of these two MCUs in `examples/soc` are written by hand.
+
+`examples/svd` contains SVD files to try the script with:
+
+```sh
+python3 tools/svd2traits.py examples/svd/STM32F411.svd out
+```
+
+**These files are stripped.** Only the device name, the core and the interrupt list are kept from the vendor files, which is all that the script reads. They can't be used for a register view in a debugger: take the full SVD file from the MCU vendor for that.
+
+Run the tests of the script with `python3 tests/test_svd2traits.py`.
+
 ### **Examples**
 
-`examples/` contains a minimal application for two boards. It is built only when the project is top-level, or with `STARTUP_BUILD_EXAMPLES=ON`. `arm-none-eabi-gcc` must be in `PATH`.
+`examples/` contains a minimal application for four boards. It is built only when the project is top-level, or with `STARTUP_BUILD_EXAMPLES=ON`. `arm-none-eabi-gcc` must be in `PATH`.
 
 ```sh
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=examples/gcc-arm-none-eabi.cmake -DSTARTUP_BOARD=NucleoF411RE
@@ -187,10 +220,25 @@ Run the compile-time vector table checks with `sh tests/check_vector_table.sh`. 
 
 | Option | Values |
 |---|---|
-| `STARTUP_BOARD` | `NucleoF411RE` (default), `nRF54L15DK` |
+| `STARTUP_BOARD` | `NucleoF411RE` (default), `nRF54L15DK`, `FRDM-MCXA156`, `EK-RA8M1` |
 | `STARTUP_LIBC` | `nano` (default), `full`, `none` |
 | `STARTUP_BUILTINS` | `OFF` (default) adds `-fno-builtin` |
 | `STARTUP_LTO` | `OFF` (default), `ON` |
 | `STARTUP_CRT0` | `OFF` (default), `ON` links the C library start files |
 
 These options belong to the examples only and do not affect the upper project.
+
+| Board | MCU | Traits |
+|---|---|---|
+| `NucleoF411RE` | STM32F411RE, Cortex-M4 | Written by hand |
+| `nRF54L15DK` | nRF54L15, Cortex-M33 | Written by hand |
+| `FRDM-MCXA156` | MCXA156, Cortex-M33 | Generated from `examples/svd/MCXA156.xml` with `--irq OR_IRQ1_TO_IRQ88=0` |
+| `EK-RA8M1` | R7FA8M1AH, Cortex-M85 | Written from the hardware manual (R01UH0994EJ0140 Rev.1.40, Table 13.3) |
+
+`FRDM-MCXA156` and `EK-RA8M1` need no vendor files to build. Their `SystemInit` is minimal: it sets `VTOR`, enables the FPU, and on MCXA156 initializes the SRAM with ECC and unmasks interrupts, which the boot ROM leaves masked. Clocks stay at the reset defaults. `EK-RA8M1` needs a GCC version that supports `-mcpu=cortex-m85`.
+
+On MCXA156 the IRQ 0 is the OR of IRQ 1 to 88, as the reference manual (Rev. 7) says. The SVD file marks it as reserved. It becomes pending together with the interrupt of the peripheral, so enable either IRQ 0 or the individual interrupts, otherwise one event is handled twice.
+
+On RA8M1 the interrupts `IELSR0`-`IELSR95` are generic slots, named after the ICU registers. A binding fills the vector only, a driver also has to link a peripheral event to the slot in the matching `IELSR` register.
+
+To check a board, run `build/examples/blink.elf` with a debugger: `increment` and `blinky.period` must be `0x12345678`, and `counter` must change.
