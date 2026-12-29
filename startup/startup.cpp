@@ -5,6 +5,15 @@
 #include "Sections.h"
 #include "board.h"
 
+// The input section of the vector table in the linker script. With another name the linker drops the table
+// without an error. A macro, because the section attribute portably takes a string literal only: GCC accepts
+// a constexpr array in templates, but this is not documented.
+#ifndef STARTUP_VECTOR_SECTION
+// Not #warning: it would fail with -Werror
+#pragma message("STARTUP_VECTOR_SECTION is not defined, the vector table goes to .isr_vector")
+#define STARTUP_VECTOR_SECTION ".isr_vector"
+#endif
+
 namespace {
     // Board::Entry is optional, main is called directly without it
     template <typename T>
@@ -39,6 +48,6 @@ void Default_Handler()
     while (true) {}
 }
 
-[[gnu::section(".isr_vector"), gnu::used]]
+[[gnu::section(STARTUP_VECTOR_SECTION), gnu::used]]
 alignas(Board::CoreTraits::VectorTableAlignment)
 constexpr auto vector_table = Board::VectorTable::generate(std::make_index_sequence<Board::CoreTraits::VectorTableSize>{});
