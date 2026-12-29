@@ -6,16 +6,6 @@
 #include "board.h"
 
 namespace {
-    template <typename T>
-    __attribute__((always_inline))
-    inline void try_soc_early_init()
-    {
-        if constexpr (requires { T::System::InitEarly(); })
-        {
-            T::System::InitEarly();
-        }
-    }
-
     // Board::Entry is optional, main is called directly without it
     template <typename T>
     struct SelectEntry { using type = startup::entry::Main; };
@@ -28,16 +18,16 @@ namespace {
 
     static_assert(startup::entry::EntryPoint<Entry>,
         "Board::Entry must provide RunsConstructors and static void run()");
-    static_assert(!Entry::RunsConstructors || startup::sections::CallFree<Board::SectionsInitSequence>,
-        "Board::Entry runs static constructors itself: remove Call<...> from SectionsInitSequence, or they run twice. "
+    static_assert(startup::sections::Runnable<Board::InitSequence>,
+        "Board::InitSequence must provide static void run(), e.g. startup::sections::Runner<...>");
+    static_assert(!Entry::RunsConstructors || startup::sections::CallFree<Board::InitSequence>,
+        "Board::Entry runs static constructors itself: remove Call<...> from InitSequence, or they run twice. "
         "A custom sequence or operation must declare CallsFunctions = false");
 }
 
 void Reset_Handler()
 {
-    try_soc_early_init<Board>();
-
-    Board::SectionsInitSequence::execute();
+    Board::InitSequence::run();
 
     Entry::run();
 
