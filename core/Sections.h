@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <concepts>
 
@@ -118,22 +119,101 @@ namespace startup::sections
         }
     };
 
-    /// @brief An operation or a sequence that is known not to call functions, e.g. static constructors.
+    /// @brief Calls one function: SystemInit, clock setup, external memory controller, etc.
+    /// It can use only the memory that is ready at its place in the sequence.
+    /// CallsFunctions is about function tables, a hook must not run static constructors.
+    template<FuncPtr Function>
+    struct Hook
+    {
+        // Compares types, not addresses: the address of a weak function is not a constant expression
+        static_assert(!std::same_as<Hook, Hook<nullptr>>, "Hook: the function must not be null");
+
+        static constexpr bool CallsFunctions = false;
+
+        __attribute__((always_inline))
+        static inline void run() { Function(); }
+    };
+
+    /// @brief An operation or a sequence that is known not to call function tables, e.g. static constructors.
     /// A custom one without CallsFunctions does not satisfy it: it may call them.
     template<typename T>
     concept CallFree = requires { requires !T::CallsFunctions; };
 
     // 5. The runner engine.
 
+    /// @brief Keeps the compiler from moving or caching memory accesses across a step. The operations access
+    /// memory through linker symbols, so the compiler does not know that e.g. Zero<bss> changes a global variable.
+    /// It is not a CPU barrier: a hook that enables a memory or changes the MPU has to issue DSB/ISB itself.
+    __attribute__((always_inline))
+    inline void compiler_barrier() { __asm__ volatile("" ::: "memory"); }
+
+    /// @brief The steps of a group. A step whose nested type Steps is a StepList is a group, the checks look inside
+    /// of it. Any other step is a single operation, whatever its own members are called.
+    template<typename... Operations>
+    struct StepList { using Steps = StepList; };
+
+    namespace checks
+    {
+        template<typename T>
+        inline constexpr bool is_step_list = false;
+
+        template<typename... Operations>
+        inline constexpr bool is_step_list<StepList<Operations...>> = true;
+
+        template<typename Step>
+        concept Group = requires { requires is_step_list<typename Step::Steps>; };
+
+        /// @brief How many times Operation occurs in the tree of Step.
+        template<typename Operation, typename Step>
+        consteval std::size_t count_operation()
+        {
+            if constexpr (Group<Step>)
+            {
+                return []<typename... Children>(StepList<Children...>)
+                {
+                    return (std::size_t{0} + ... + count_operation<Operation, Children>());
+                }(typename Step::Steps{});
+            }
+            else
+            {
+                return std::same_as<Operation, Step> ? 1 : 0;
+            }
+        }
+
+        template<typename Root, typename Step = Root>
+        consteval bool operations_are_unique()
+        {
+            if constexpr (Group<Step>)
+            {
+                return []<typename... Children>(StepList<Children...>)
+                {
+                    return (operations_are_unique<Root, Children>() && ...);
+                }(typename Step::Steps{});
+            }
+            else
+            {
+                static_assert(count_operation<Step, Root>() == 1,
+                    "Runner: a step is repeated in the sequence, check the nested runners too");
+                return true;
+            }
+        }
+    }
+
+    /// @brief Runs the operations in the order they are listed. A runner is an operation too, so runners can be nested:
+    /// the tree runs depth-first and is inlined like a flat list. An empty runner does nothing.
+    /// Every step can occur only once in the whole tree.
     template<Runnable... Operations>
     struct Runner
     {
+        using Steps = StepList<Operations...>;
+        static_assert(checks::operations_are_unique<Steps>());
+
         static constexpr bool CallsFunctions = !(CallFree<Operations> && ...);
 
         __attribute__((always_inline))
-        static inline void execute()
+        static inline void run()
         {
-            (Operations::run(), ...);
+            ((Operations::run(), compiler_barrier()), ...);
         }
     };
 }

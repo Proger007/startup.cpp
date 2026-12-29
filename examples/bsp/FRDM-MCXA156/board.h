@@ -30,14 +30,13 @@ struct FRDM_MCXA156
         Default_Handler,
         startup::vector_table::IsrBind<MCXA156IRQn::CTIMER0, CTIMER0_Handler>>;
 
-    using System = soc::nxp::mcxa156::system::System;
-
     using bss = startup::sections::VmaSection<&_sbss, &_ebss>;
     using data = startup::sections::LmaVmaSection<&_sidata, &_sdata, &_edata>;
     using preinit_array = startup::sections::CallableSection<&__preinit_array_start, &__preinit_array_end>;
     using init_array = startup::sections::CallableSection<&__init_array_start, &__init_array_end>;
 
-    using SectionsInitSequence = startup::sections::Runner<
+    using InitSequence = startup::sections::Runner<
+        startup::sections::Hook<soc::nxp::mcxa156::system::System::InitEarly>,
         startup::sections::Zero<bss>,
         startup::sections::Copy<data>,
         startup::sections::Call<preinit_array>,
