@@ -49,6 +49,8 @@ The project is a CMake `INTERFACE` library: `startup.cpp` is compiled as a part 
 
    The first script is passed to the linker. List the scripts it includes after it, so that the executable is relinked when they change.
 
+   `startup_link()` also finds the name of the vector table section in the script, which needs Python 3.9 or higher. See [Vector table section](#vector-table-section) for the other ways to set it.
+
    Link `startup::startup` directly to executables, not through another library. Several executables in one build can use different boards.
 
    Remove the vendor's startup_xxx.s/.c from the build.
@@ -136,10 +138,38 @@ The library does not set any CPU, optimization or C library flags.
 |---|---|
 | `board.h` | Include path of the executable |
 | Linker script | `startup_link()` or your own link options |
+| Vector table section name | Found by `startup_link()`, or see [Vector table section](#vector-table-section) |
 | CPU/FPU flags, optimization, LTO, C library | Compile and link options, or a toolchain file |
 | Vendor headers, defines, `SystemInit`, ISR handlers | Sources and options of the executable |
 
 **`-fno-builtin` is up to the project.** Without it GCC may replace the copy/zero loops with calls to `memcpy`/`memset`. It is fine when these functions are in flash. If they are placed in RAM, they would be called before they are copied there, so add `-fno-builtin` or `-fno-tree-loop-distribute-patterns`.
+
+### **Vector table section**
+
+`startup.cpp` puts the vector table into an input section, and the linker script places this section at the start of the flash, e.g. `KEEP(*(.isr_vector))`. The names must be the same. **With different names the image is linked without the vector table, and the linker reports nothing.**
+
+The name is selected for every executable, the first match wins:
+
+| Source | How to use |
+|---|---|
+| Explicit name, one executable | `set_property(TARGET app PROPERTY STARTUP_VECTOR_SECTION .vectors)` |
+| Explicit name, all executables | `STARTUP_VECTOR_SECTION` variable, set before `add_subdirectory` or with `-D` |
+| Explicit linker script | `startup_vector_section(app LDSCRIPT path/to/script.ld)` |
+| Linker script of the executable | `startup_link(app script.ld)`, or `startup_vector_section(app)` if you use your own link options |
+
+`startup_vector_section(app)` looks for `-T` (or `--script`) in the link options of the executable and in `CMAKE_EXE_LINKER_FLAGS`, and searches the same directories as the linker, `target_link_directories()` included. It does not see the options of linked libraries, and it can't evaluate generator expressions: use `LDSCRIPT` if the script is one. If a library directory is a generator expression and can change which file is read, CMake stops: set the name explicitly. The script is read when CMake configures the project, and again when it changes. CMake stops with an error if the name can't be found.
+
+If nothing is selected, or without CMake, `startup.cpp` uses `.isr_vector` and prints a message. Define the macro to set the name by hand: `-DSTARTUP_VECTOR_SECTION='".vectors"'`.
+
+The linker script is read by `tools/find_vector_section.py`, which can be used alone. It prints the name:
+
+```sh
+python3 tools/find_vector_section.py bsp/nrf54_xxaa.ld -L path/to/included/scripts
+```
+
+It follows `INCLUDE`, skips tables in RAM such as `.ram_vectors`, and stops with an error if it finds no section or several ones, e.g. `.fixed_vectors` and `.application_vectors` in Renesas scripts. The same happens if the script selects the section by a file name that may or may not be `startup.cpp`. Set the name explicitly then. Scripts for the C preprocessor (`#include`, `#define`) must be preprocessed first.
+
+Run the tests with `python3 tests/test_find_vector_section.py` and `sh tests/check_vector_section.sh`. Pass `arm-none-eabi-g++` to the second one to build the examples too.
 
 ### **Init sequence**
 

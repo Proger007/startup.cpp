@@ -3,11 +3,12 @@ set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 compiler=${1:-c++}
+section='-DSTARTUP_VECTOR_SECTION=".isr_vector"'
 
 compile() {
     "$compiler" -std=c++20 -Wall -Wextra -pedantic-errors -fsyntax-only \
         -I"$root/core" -I"$root/soc/arm" -I"$root/tests/init_board" \
-        "$@" "$root/startup/startup.cpp"
+        "$section" "$@" "$root/startup/startup.cpp"
 }
 
 expect_failure() {
@@ -49,7 +50,7 @@ case $("$compiler" -dumpmachine) in
             "$compiler" -std=c++20 -Wall -Wextra $flags -I"$root/core" "$root/tests/init_sequence.cpp" -o "$out/test"
             "$out/test" || { printf 'The sequence failed at %s\n' "$flags" >&2; exit 1; }
             "$compiler" -std=c++20 -Wall -Wextra $flags -I"$root/core" -I"$root/soc/arm" -I"$root/tests/reset_board" \
-                "$root/startup/startup.cpp" "$root/tests/reset_handler.cpp" -o "$out/reset"
+                "$section" "$root/startup/startup.cpp" "$root/tests/reset_handler.cpp" -o "$out/reset"
             "$out/reset" || { printf 'Reset_Handler failed at %s\n' "$flags" >&2; exit 1; }
         done ;;
 esac
