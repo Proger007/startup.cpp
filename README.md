@@ -1,5 +1,7 @@
 # Startup.cpp - a declarative startup model for Cortex-M microcontrollers
 
+[![CI](https://github.com/Proger007/startup.cpp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Proger007/startup.cpp/actions/workflows/ci.yml)
+
 Purely modern C++ (C++20 and higher) startup covering early bringup of Cortex-M microcontrollers from the reset up to calling main().
 
 > **The project is unstable.** The API can change at any time without backward compatibility or migration support. Pin the submodule to a commit, and check `board.h` against this README when you update it.
@@ -320,6 +322,13 @@ Run the tests of the script with `python3 tests/test_svd2traits.py`.
 ```sh
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=examples/gcc-arm-none-eabi.cmake -DSTARTUP_BOARD=NucleoF411RE
 cmake --build build
+```
+
+CI builds all four boards in a container with a pinned Arm GNU Toolchain, see `ci/Dockerfile`. To run the same build locally:
+
+```sh
+docker build -t startup-ci ci
+docker run --rm -v "$PWD:/src:ro" -w /src startup-ci python3 ci/build.py
 ```
 
 Run the compile-time vector table checks with `sh tests/check_vector_table.sh`. Pass `arm-none-eabi-g++` to run them with the example cross-compiler.
